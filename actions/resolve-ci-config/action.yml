@@ -12,6 +12,15 @@ inputs:
     description: 'Branch name to resolve overrides for'
     required: true
 
+  use-main-config:
+    description: Read repository settings from hibernate/.github main so configuration updates apply across caller revisions
+    default: 'false'
+  config-file:
+    description: Absolute path to the config in the central workflow checkout. Defaults to the file bundled with the action.
+  require-publishing:
+    description: Fail unless this repository has explicit publishing, build system and Java settings
+    default: 'false'
+
 outputs:
   build-scans:
     description: 'Whether build scan publishing is enabled'
@@ -58,6 +67,45 @@ outputs:
   repro-reference-repo:
     description: 'Maven repository id to compare against for artifact:compare'
     value: ${{ steps.resolve.outputs.repro-reference-repo }}
+  release-scripts-project:
+    description: Project identifier used by the Hibernate release scripts
+    value: ${{ steps.resolve.outputs.release-scripts-project }}
+  gradle-plugin-portal:
+    description: Whether publishing needs Gradle Plugin Portal credentials
+    value: ${{ steps.resolve.outputs.gradle-plugin-portal }}
+  sourceforge:
+    description: Whether publishing needs SourceForge publishing credentials
+    value: ${{ steps.resolve.outputs.sourceforge }}
+  docs-upload:
+    description: Whether publishing needs documentation upload credentials
+    value: ${{ steps.resolve.outputs.docs-upload }}
+  snapshots:
+    description: "Whether this project publishes snapshots"
+    value: ${{ steps.resolve.outputs.snapshots }}
+  maven-central:
+    description: "Whether this project publishes releases to Maven Central"
+    value: ${{ steps.resolve.outputs.maven-central }}
+  release-version-policy:
+    description: Stable version convention and development version requirements
+    value: ${{ steps.resolve.outputs.release-version-policy }}
+  jira-version-project:
+    description: Jira project whose release version must exist before publication
+    value: ${{ steps.resolve.outputs.jira-version-project }}
+  release-gradle-opts:
+    description: Gradle options applied during release preparation and publication
+    value: ${{ steps.resolve.outputs.release-gradle-opts }}
+  update-jbang-templates:
+    description: Whether to update and commit JBang templates before release
+    value: ${{ steps.resolve.outputs.update-jbang-templates }}
+  scheduled-release-branches:
+    description: JSON array of branches opted into scheduled releases
+    value: ${{ steps.resolve.outputs.scheduled-release-branches }}
+  jira-release:
+    description: When to release Jira versions (always, scheduled or never)
+    value: ${{ steps.resolve.outputs.jira-release }}
+  website-release:
+    description: When to update hibernate.org (always, scheduled or never)
+    value: ${{ steps.resolve.outputs.website-release }}
 
 runs:
   using: "composite"
@@ -68,9 +116,15 @@ runs:
       env:
         REPO: ${{ inputs.repository }}
         BRANCH: ${{ inputs.branch }}
-        CONFIG_FILE: ${{ github.action_path }}/config.yml
+        USE_MAIN_CONFIG: ${{ inputs.use-main-config }}
+        REQUIRE_PUBLISHING: ${{ inputs.require-publishing }}
+        CONFIG_FILE: ${{ inputs.config-file || format('{0}/config.yml', github.action_path) }}
       run: |
         emit_defaults() {
+          if [[ "$REQUIRE_PUBLISHING" == true ]]; then
+            echo "::error::No publishing configuration for $REPO"
+            exit 1
+          fi
           {
             echo "build-scans=false"
             echo "sonar=false"
@@ -79,6 +133,11 @@ runs:
           } >> "$GITHUB_OUTPUT"
         }
 
+        if [[ "$REQUIRE_PUBLISHING" == true && ! "$BRANCH" =~ ^(main|[0-9]+[.][0-9]+)$ ]]; then
+          echo "::error::Publishing requires main or a numeric x.y series branch."
+          exit 1
+        fi
+
         REPO_OWNER="${REPO%%/*}"
         if [ "$REPO_OWNER" != "hibernate" ]; then
           echo "::notice::Repository '$REPO' is not in the hibernate org, all features disabled"
@@ -86,10 +145,25 @@ runs:
           exit 0
         fi
 
+        if [[ "$USE_MAIN_CONFIG" == true ]]; then
+          CONFIG_FILE=$(mktemp)
+          trap 'rm -f "$CONFIG_FILE"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            https://raw.githubusercontent.com/hibernate/.github/main/actions/resolve-ci-config/config.yml \
+            --output "$CONFIG_FILE"
+        fi
+
         if [ "$(yq e '.[strenv(REPO)]' "$CONFIG_FILE")" = "null" ]; then
           echo "::notice::Repository '$REPO' not found in config, all features disabled"
           emit_defaults
           exit 0
+        fi
+
+        if [[ "$REQUIRE_PUBLISHING" == true && "$BRANCH" =~ ^[0-9]+[.][0-9]+$ ]]; then
+          if ! yq -e '.[strenv(REPO)].branches[strenv(BRANCH)].java-version != null' "$CONFIG_FILE" >/dev/null; then
+            echo "::error::No publishing JDK configured for $REPO series $BRANCH"
+            exit 1
+          fi
         fi
 
         # Merge all config layers once (branch > default > settings)
@@ -99,6 +173,22 @@ runs:
           (.[strenv(REPO)].branches[strenv(BRANCH)] // {})
         ' "$CONFIG_FILE")
 
+        if [[ "$REQUIRE_PUBLISHING" == true ]]; then
+          if ! jq -e '
+            (.release["scripts-project"] | type == "string" and test("^[a-z][a-z0-9-]*$")) and
+            (.["build-system"] | . == "gradle" or . == "maven") and
+            (.["java-version"] | tostring | test("^[1-9][0-9]*$")) and
+            ((.release["version-policy"] // "final-stable") | . == "final-stable" or . == "final-stable-explicit-development" or . == "unqualified-stable") and
+            ([.release["jira-version-project"], .release["gradle-opts"]] | all(.[]; . == null or type == "string")) and
+            ([.release["snapshots"], .release["maven-central"], .release["update-jbang-templates"], .release["gradle-plugin-portal"], .release["sourceforge"], .release["docs-upload"]] | all(.[]; . == null or type == "boolean")) and
+            (.release["scheduled-branches"] // [] | type == "array" and all(.[]; type == "string" and length > 0)) and
+            ([.release["jira"], .release["website"]] | all(.[]; . == null or . == "always" or . == "scheduled" or . == "never"))
+          ' <<< "$MERGED" >/dev/null; then
+            echo "::error::Missing or invalid publishing configuration for $REPO @ $BRANCH. Check release.scripts-project, build-system, java-version and release settings."
+            exit 1
+          fi
+        fi
+
         DERIVED_SONAR_KEY="${REPO//\//_}"
 
         # Resolve all outputs with defaults in a single pass.
@@ -107,6 +197,19 @@ runs:
         RESOLVED=$(jq -r --arg sonar_key "$DERIVED_SONAR_KEY" '
           def bool(default): if . == null then default else . end;
           {
+            "release-scripts-project": (.release["scripts-project"] // ""),
+            "gradle-plugin-portal": (.release["gradle-plugin-portal"] // false),
+            "sourceforge": (.release["sourceforge"] // false),
+            "docs-upload": (.release["docs-upload"] // false),
+            "snapshots": (.release["snapshots"] | bool(true)),
+            "maven-central": (.release["maven-central"] | bool(true)),
+            "release-version-policy": (.release["version-policy"] // "final-stable"),
+            "jira-version-project": (.release["jira-version-project"] // ""),
+            "release-gradle-opts": (.release["gradle-opts"] // ""),
+            "update-jbang-templates": (.release["update-jbang-templates"] // false),
+            "scheduled-release-branches": (.release["scheduled-branches"] // [] | tojson),
+            "jira-release": (.release["jira"] // "never"),
+            "website-release": (.release["website"] // "never"),
             "build-scans": (.["build-scans"] | bool("false")),
             "sonar": (.sonar | bool("false")),
             "docs-preview": (.["docs-preview"] | bool("false")),

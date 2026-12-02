@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Red Hat Inc. and Hibernate Authors
 #
-# Configuration for the ci-reporting and pr-cleanup reusable workflows.
+# Configuration for shared CI and publishing workflows.
 #
 # Structure per repository:
 #   default:      base feature flags (features not listed default to false)
@@ -18,6 +18,11 @@
 #   repro-reference-repo:   Maven repository id passed to artifact:compare
 #                           (Maven only, default: google-maven-central)
 
+# Publishing requires an explicit JDK for each numbered series. Maintenance branches can
+# use older build tooling, so inheriting the current main JDK could break their releases.
+# scheduled-branches is a separate opt-in: configuring a JDK also serves manual requests
+# and nightly snapshots and should never enable an unattended release by itself.
+
 hibernate/hibernate-orm:
   default:
     build-scans: true
@@ -30,6 +35,16 @@ hibernate/hibernate-orm:
     gradle-args: '-Igradle/init.gradle'
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
+    release:
+      scripts-project: orm
+      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
+      jira-version-project: HHH
+      gradle-plugin-portal: true
+      sourceforge: true
+      docs-upload: true
+      scheduled-branches: ['6.6', '7.2', '7.4']
+      jira: always
+      website: always
   branches:
     'main':
       sonar: false
@@ -38,6 +53,20 @@ hibernate/hibernate-orm:
       reproducibility-check: false
     '7.1':
       java-version: '21'
+    '8.0':
+      java-version: '25'
+    '7.4':
+      java-version: '25'
+    '7.2':
+      java-version: '25'
+    '6.2':
+      java-version: '11'
+    '6.4':
+      java-version: '11'
+    '7.0':
+      java-version: '17'
+    '7.3':
+      java-version: '25'
 
 hibernate/hibernate-validator:
   default:
@@ -51,6 +80,12 @@ hibernate/hibernate-validator:
     maven-args: '-e -B --settings .github/mvn-settings.xml --no-transfer-progress'
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
+    release:
+      scripts-project: validator
+      docs-upload: true
+      scheduled-branches: ['6.2', '7.0', '8.0', '9.0', '9.1', '9.2']
+      jira: scheduled
+      website: always
   branches:
     '8.0':
       java-version: '17'
@@ -58,6 +93,14 @@ hibernate/hibernate-validator:
     '6.2':
       java-version: '17'
       reproducibility-check: false
+    '9.1':
+      java-version: '25'
+    '9.0':
+      java-version: '21'
+    '7.0':
+      java-version: '17'
+    '9.2':
+      java-version: '25'
 
 hibernate/hibernate-search:
   default:
@@ -70,9 +113,21 @@ hibernate/hibernate-search:
     maven-args: '-e -B --settings .github/mvn-settings.xml --no-transfer-progress'
     sonar-java-libraries: 'build/reports/target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'build/reports/target/site/jacoco-aggregate/jacoco.xml'
+    release:
+      scripts-project: search
+      docs-upload: true
+      scheduled-branches: ['7.2', '8.2', '8.4']
+      jira: scheduled
+      website: always
   branches:
     '7.2':
       java-version: '21'
+    '8.4':
+      java-version: '25'
+    '8.2':
+      java-version: '25'
+    '8.3':
+      java-version: '25'
 
 hibernate/hibernate-reactive:
   default:
@@ -86,6 +141,78 @@ hibernate/hibernate-reactive:
     sonar-java-libraries: 'build/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
     sonar-project-key: 'hibernate_hibernate-reactive'
+    release:
+      scripts-project: reactive
+      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
+      update-jbang-templates: true
+      docs-upload: true
+      scheduled-branches: ['3.2', '3.4']
+      website: always
+  branches:
+    '1.0':
+      java-version: '11'
+      release:
+        update-jbang-templates: false
+    '1.1':
+      java-version: '11'
+      release:
+        update-jbang-templates: false
+    '2.0':
+      java-version: '11'
+      release:
+        update-jbang-templates: false
+    '2.4':
+      java-version: '11'
+      release:
+        update-jbang-templates: false
+    'wip/2.3':
+      java-version: '11'
+    'wip/2.4':
+      java-version: '11'
+    '3.0':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '4.0':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    'wip/3.0':
+      java-version: '17'
+    'wip/4.0':
+      java-version: '17'
+    '4.5':
+      java-version: '25'
+    '3.4':
+      java-version: '25'
+    '3.1':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '3.2':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '3.3':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '4.1':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '4.2':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '4.3':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
+    '4.4':
+      java-version: '17'
+      release:
+        update-jbang-templates: false
 
 hibernate/hibernate-models:
   default:
@@ -96,6 +223,16 @@ hibernate/hibernate-models:
     java-version: '25'
     sonar-java-libraries: 'build/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/build/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
+    release:
+      scripts-project: models
+      version-policy: unqualified-stable
+  branches:
+    '1.3':
+      java-version: '25'
+    '1.2':
+      java-version: '25'
+    '1.1':
+      java-version: '25'
 
 hibernate/hibernate-nosql:
   default:
@@ -109,6 +246,18 @@ hibernate/hibernate-nosql:
     gradle-args: '-Igradle/init.gradle'
     sonar-java-libraries: 'target/sonar-dependencies/*.jar'
     sonar-coverage-report: 'reporting/target/reports/jacoco/mergeCodeCoverageReport/mergeCodeCoverageReport.xml'
+    release:
+      scripts-project: nosql
+      gradle-opts: "-Dorg.gradle.jvmargs='-Dlog4j2.disableJmx -Xmx4g -XX:MaxMetaspaceSize=768m -Duser.language=en -Duser.country=US -Duser.timezone=UTC -Dfile.encoding=UTF-8'"
+      jira-version-project: HNSQL
+      sourceforge: true
+      docs-upload: true
+      scheduled-branches: []
+      jira: always
+      website: always
+  branches:
+    '1.0':
+      java-version: '25'
 
 hibernate/hibernate.org:
   default:
@@ -121,3 +270,114 @@ hibernate/in.relation.to:
     docs-preview: true
   settings:
     docs-preview-links: false
+
+hibernate/hibernate-accessor:
+  settings:
+    build-system: gradle
+    java-version: '25'
+    release:
+      scripts-project: accessor
+      version-policy: unqualified-stable
+  branches:
+    '0.1':
+      java-version: '25'
+
+hibernate/hibernate-tools:
+  settings:
+    build-system: maven
+    java-version: '25'
+    release:
+      scripts-project: tools
+      scheduled-branches: ['6.6', '7.2']
+      jira: scheduled
+      gradle-plugin-portal: true
+      sourceforge: true
+  branches:
+    '6.2':
+      java-version: '17'
+      release:
+        gradle-plugin-portal: false
+    '6.4':
+      java-version: '17'
+      release:
+        gradle-plugin-portal: false
+    '6.6':
+      java-version: '21'
+    '7.1':
+      java-version: '25'
+    '7.2':
+      java-version: '25'
+    '7.3':
+      java-version: '25'
+    '6.5':
+      java-version: '21'
+    '7.0':
+      java-version: '25'
+    '7.4':
+      java-version: '25'
+
+hibernate/hibernate-asciidoctor-extensions:
+  settings:
+    build-system: maven
+    java-version: '17'
+    release:
+      scripts-project: infra-extensions
+      version-policy: final-stable-explicit-development
+      snapshots: false
+  branches:
+    '1.0':
+      java-version: '17'
+
+hibernate/hibernate-asciidoctor-theme:
+  settings:
+    build-system: maven
+    java-version: '17'
+    release:
+      scripts-project: infra-theme
+      version-policy: final-stable-explicit-development
+
+hibernate/hibernate-commons-annotations:
+  settings:
+    build-system: gradle
+    java-version: '17'
+    release:
+      scripts-project: hcann
+      snapshots: false
+
+hibernate/hibernate-develocity-maven-extension:
+  settings:
+    build-system: maven
+    java-version: '17'
+    release:
+      scripts-project: infra-develocity
+      version-policy: final-stable-explicit-development
+      snapshots: false
+
+hibernate/hibernate-migration-recipes:
+  settings:
+    build-system: gradle
+    java-version: '25'
+    release:
+      scripts-project: migration-recipes
+      version-policy: unqualified-stable
+      snapshots: false
+
+hibernate/quarkus-local-cache:
+  settings:
+    build-system: maven
+    java-version: '17'
+    release:
+      scripts-project: localcache
+      version-policy: unqualified-stable
+      snapshots: false
+
+hibernate/version-injection-plugin:
+  settings:
+    build-system: gradle
+    java-version: '21'
+    release:
+      scripts-project: infra-gradle-plugin
+      version-policy: unqualified-stable
+      snapshots: false
+      gradle-plugin-portal: true
+      maven-central: false
