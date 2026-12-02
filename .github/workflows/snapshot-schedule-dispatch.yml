@@ -1,0 +1,69 @@
+# Runs on hibernate/.github main. Each cron selects the corresponding projects below.
+# To publish one branch manually, open the central release command form.
+
+name: Scheduled snapshot dispatch
+on:
+  schedule:
+    - cron: '13 2 * * *'
+    - cron: '18 2 * * *'
+    - cron: '23 2 * * *'
+    - cron: '28 2 * * *'
+    - cron: '33 2 * * *'
+    - cron: '38 2 * * *'
+    - cron: '43 2 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.discover.outputs.targets }}
+    steps:
+      # A nightly scan coalesces pushes. Fetch branch names and commit dates together so the
+      # 24-hour and main/series filters run before any project checkout or build runner starts.
+      - id: discover
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            '13 2 * * *') projects=(hibernate-orm hibernate-nosql) ;;
+            '18 2 * * *') projects=(hibernate-reactive) ;;
+            '23 2 * * *') projects=(hibernate-search) ;;
+            '28 2 * * *') projects=(hibernate-validator) ;;
+            '33 2 * * *') projects=(hibernate-accessor) ;;
+            '38 2 * * *') projects=(hibernate-models) ;;
+            '43 2 * * *') projects=(hibernate-tools hibernate-asciidoctor-theme) ;;
+            *) echo "::error::Unknown schedule $SCHEDULE"; exit 1 ;;
+          esac
+          for project in "${projects[@]}"; do
+            gh api graphql --paginate -f owner=hibernate -f repo="$project" -f query='
+              query($owner:String!, $repo:String!, $endCursor:String) {
+                repository(owner:$owner,name:$repo) { refs(refPrefix:"refs/heads/",first:100,after:$endCursor) {
+                  nodes { name target { ... on Commit { committedDate } } }
+                  pageInfo { hasNextPage endCursor }
+                } }
+              }' | jq -c --arg project "$project" '.data.repository.refs.nodes[] |
+                select(.name | test("^(main|[0-9]+[.][0-9]+)$")) |
+                select((.target.committedDate | fromdateiso8601) > now - 86400) |
+                {project:$project, branch:.name}'
+          done > "$RUNNER_TEMP/targets.jsonl"
+          echo "targets=$(jq -sc . "$RUNNER_TEMP/targets.jsonl")" >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    needs: discover
+    if: needs.discover.outputs.targets != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.discover.outputs.targets) }}
+    uses: ./.github/workflows/snapshot.yml
+    with:
+      project: ${{ matrix.target.project }}
+      branch: ${{ matrix.target.branch }}
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

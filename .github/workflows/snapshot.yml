@@ -1,0 +1,158 @@
+# Called by the central release command form and the scheduled dispatcher.
+# Manual requests supply the accepted SHA. Scheduled runs select the branch tip at checkout.
+
+name: Publish snapshot
+run-name: Snapshot ${{ inputs.project }} / ${{ inputs.branch }}
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      sha:
+        description: Commit recorded for a manual request. Omit for a scheduled run.
+        type: string
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read  # Verify the human actor on reruns.
+
+# Queue snapshot uploads per project branch to avoid overlapping writes to the same
+# snapshot version while allowing different series to build in parallel.
+concurrency:
+  group: snapshot-${{ inputs.project }}-${{ inputs.branch }}
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.stage.outputs.version }}
+      artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - name: Resolve publishing configuration
+        id: config
+        uses: hibernate/.github/actions/resolve-ci-config@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          use-main-config: 'true'
+          repository: hibernate/${{ inputs.project }}
+          branch: ${{ inputs.branch }}
+          require-publishing: 'true'
+      - name: Check snapshot support
+        if: steps.config.outputs.snapshots != 'true'
+        run: |
+          echo "::error::Snapshot publishing is disabled for this project."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/${{ inputs.project }}
+          ref: ${{ inputs.sha || format('refs/heads/{0}', inputs.branch) }}
+          path: project
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: scripts
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.config.outputs.java-version }}
+      - name: Configure Maven deployment settings
+        if: steps.config.outputs.build-system == 'maven'
+        env:
+          SETTINGS: ${{ vars.RELEASE_MAVEN_SETTINGS }}
+        run: |
+          umask 077
+          : "${SETTINGS:?Missing Maven deployment settings}"
+          mkdir -p ~/.m2
+          printf '%s\n' "$SETTINGS" > ~/.m2/settings.xml
+      - name: Stage snapshot publications locally
+        id: stage
+        working-directory: project
+        env:
+          PROJECT: ${{ steps.config.outputs.release-scripts-project }}
+          DISABLE_REMOTE_GRADLE_CACHE: 'true'
+          SNAPSHOT_STAGING_DIRECTORY: ${{ github.workspace }}/handoff
+        run: |
+          version=$(../scripts/determine-current-version.sh "$PROJECT")
+          ../scripts/snapshot-deploy.sh "$PROJECT" "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-${{ inputs.project }}-${{ inputs.branch }}-${{ github.run_attempt }}
+          path: handoff
+          if-no-files-found: error
+          retention-days: 7
+
+  # The Central token can publish releases as well as snapshots. Keep it off the runner
+  # that executes project build scripts. This runner verifies the staged coordinates before upload.
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check publishing permissions
+        if: github.event_name != 'schedule' || github.run_attempt != '1'
+        uses: hibernate/.github/actions/check-publishing-permissions@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          repository: ${{ inputs.project }}
+          credential: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.REPO_PUBLISHER_APP_CLIENT_ID }}
+      - name: Resolve publishing configuration
+        id: config
+        uses: hibernate/.github/actions/resolve-ci-config@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          use-main-config: 'true'
+          repository: hibernate/${{ inputs.project }}
+          branch: ${{ inputs.branch }}
+          require-publishing: 'true'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hibernate/hibernate-release-scripts
+          ref: main
+          path: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: incoming
+          merge-multiple: true
+      - name: Verify staged project coordinates and snapshot version
+        env:
+          PROJECT: ${{ steps.config.outputs.release-scripts-project }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: scripts/verify-staging.sh incoming "$PROJECT" "$VERSION"
+      - name: Load Central publishing credentials
+        id: credentials
+        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          USERNAME: op://Publishing/MAVEN_CENTRAL_TOKEN/username
+          TOKEN: op://Publishing/MAVEN_CENTRAL_TOKEN/credential
+      - name: Upload staged snapshots to Central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ steps.credentials.outputs.USERNAME }}
+          MAVEN_CENTRAL_TOKEN: ${{ steps.credentials.outputs.TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings><servers><server><id>central-snapshots</id>
+          <username>${env.MAVEN_CENTRAL_USERNAME}</username><password>${env.MAVEN_CENTRAL_TOKEN}</password>
+          </server></servers></settings>
+          EOF
+          scripts/upload-snapshot.sh incoming "$VERSION"

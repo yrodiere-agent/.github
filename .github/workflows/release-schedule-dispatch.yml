@@ -1,0 +1,63 @@
+# Runs on hibernate/.github main. Each cron selects one project.
+# To publish one branch manually, open the central release command form.
+
+name: Scheduled release dispatch
+on:
+  schedule:
+    - cron: '0 0 * * 0'
+    - cron: '30 0 * * 0'
+    - cron: '0 1 * * 0'
+    - cron: '0 12 * * 0'
+    - cron: '0 15 * * 0'
+    - cron: '0 0 * * 2'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      project: ${{ steps.schedule.outputs.project }}
+      scheduled-release-branches: ${{ steps.config.outputs.scheduled-release-branches }}
+    steps:
+      - name: Select project for this schedule
+        id: schedule
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            '0 0 * * 0') project=hibernate-orm ;;
+            '30 0 * * 0') project=hibernate-nosql ;;
+            '0 1 * * 0') project=hibernate-reactive ;;
+            '0 12 * * 0') project=hibernate-search ;;
+            '0 15 * * 0') project=hibernate-validator ;;
+            '0 0 * * 2') project=hibernate-tools ;;
+            *) echo "::error::Unknown schedule $SCHEDULE"; exit 1 ;;
+          esac
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+      # The cron selects a project. Its settings.release.scheduled-branches list opts series into unattended releases.
+      # Resolve the project-wide list on main before allocating a release runner for each branch.
+      - name: Resolve scheduled release branches
+        id: config
+        uses: hibernate/.github/actions/resolve-ci-config@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          use-main-config: 'true'
+          repository: hibernate/${{ steps.schedule.outputs.project }}
+          branch: main
+          require-publishing: 'true'
+
+  dispatch:
+    needs: discover
+    if: needs.discover.outputs.scheduled-release-branches != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.discover.outputs.scheduled-release-branches) }}
+    uses: ./.github/workflows/release.yml
+    with:
+      project: ${{ needs.discover.outputs.project }}
+      branch: ${{ matrix.branch }}
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

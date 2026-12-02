@@ -322,7 +322,6 @@ hibernate/hibernate-asciidoctor-extensions:
     java-version: '17'
     release:
       scripts-project: infra-extensions
-      version-policy: final-stable-explicit-development
       snapshots: false
   branches:
     '1.0':
@@ -334,7 +333,6 @@ hibernate/hibernate-asciidoctor-theme:
     java-version: '17'
     release:
       scripts-project: infra-theme
-      version-policy: final-stable-explicit-development
 
 hibernate/hibernate-commons-annotations:
   settings:
@@ -350,7 +348,6 @@ hibernate/hibernate-develocity-maven-extension:
     java-version: '17'
     release:
       scripts-project: infra-develocity
-      version-policy: final-stable-explicit-development
       snapshots: false
 
 hibernate/hibernate-migration-recipes:

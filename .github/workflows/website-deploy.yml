@@ -1,0 +1,97 @@
+# Build and deploy hibernate.org or in.relation.to on push or manual dispatch for production or staging.
+# Call from the site repository with WEBSITE_DEPLOY_SSH_KEY and the
+# RELEASE_SSH_CONFIG and RELEASE_SSH_KNOWN_HOSTS variables.
+name: Deploy website
+on:
+  workflow_call:
+    secrets:
+      WEBSITE_DEPLOY_SSH_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      (github.repository == 'hibernate/hibernate.org' || github.repository == 'hibernate/in.relation.to') &&
+      (github.ref == 'refs/heads/production' || github.ref == 'refs/heads/staging') &&
+      (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate site
+        env:
+          PROFILE: ${{ github.ref_name }}
+        run: |
+          docker run --pull always --rm -u "$(id -u):$(id -g)" \
+            -v "$PWD:/home/dev/website:rw" quay.io/hibernate/awestruct-build-env:latest \
+            "rake setup && rake clean[all] gen[$PROFILE]"
+          test -s _site/index.html || { echo "::error::Missing generated homepage"; exit 1; }
+      - name: Upload generated site
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-${{ github.run_attempt }}
+          path: _site/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Site generation executes repository code. Transfer the generated files to a fresh runner
+  # so the build never has the SSH key shared by the two sites.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: website-deploy-${{ github.ref_name }}
+      queue: max
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: _site
+      # Builds can finish out of order. Check the tip after acquiring the deployment slot
+      # so a slower build of an older commit cannot overwrite a newer deployment.
+      - name: Check the current branch tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME" --jq .commit.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping deployment because $GITHUB_REF_NAME has moved to $tip."
+          fi
+      - name: Upload site to the web server
+        if: steps.tip.outputs.current == 'true'
+        env:
+          SSH_KEY: ${{ secrets.WEBSITE_DEPLOY_SSH_KEY }}
+          SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
+          KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
+        run: |
+          site=${GITHUB_REPOSITORY#hibernate/}
+          directory=$site
+          options=()
+          if [[ "$GITHUB_REF_NAME" == staging ]]; then
+            directory="staging-$site"
+          elif [[ "$site" == hibernate.org ]]; then
+            # The production web server maintains its own cache here.
+            options+=(--exclude=/cache)
+          fi
+          test -s _site/index.html || { echo "::error::Refusing to deploy a site without a homepage"; exit 1; }
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "${SSH_KEY:?Missing WEBSITE_DEPLOY_SSH_KEY}" > "$key"
+          mkdir -p ~/.ssh
+          printf '%s\n' "${SSH_CONFIG:?Missing RELEASE_SSH_CONFIG}" > ~/.ssh/config
+          printf '%s\n' "${KNOWN_HOSTS:?Missing RELEASE_SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          rsync -rpch --delete --itemize-changes --chmod=D755,F644 "${options[@]}" \
+            -e "ssh -i $key" _site/ "in.relation.to:/var/www/$directory/"

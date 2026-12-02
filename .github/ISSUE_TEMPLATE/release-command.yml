@@ -1,0 +1,78 @@
+name: Maintainer release command
+description: Run a release, dry run, or snapshot. Requires Maintain or Admin on the selected project.
+title: Maintainer release command
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit this form in **[hibernate/.github](https://github.com/hibernate/.github/issues/new?template=release-command.yml)**.
+        You need **Maintain** or **Admin** on the selected project.
+
+        Leave the default title in place. The workflow renames the issue when it accepts the command.
+
+        Submitting the issue starts the selected operation. Choose **Release dry run** to simulate a release.
+
+        **Website deployments**
+
+        Both **hibernate.org** and **in.relation.to** publish automatically on pushes to `production` or `staging`.
+        If you need a manual deployment, open the site's **Deploy site** workflow, choose **Run workflow**, and select the branch.
+
+        - [Deploy hibernate.org](https://github.com/hibernate/hibernate.org/actions/workflows/deploy.yml)
+        - [Deploy in.relation.to](https://github.com/hibernate/in.relation.to/actions/workflows/deploy.yml)
+  - type: dropdown
+    id: operation
+    attributes:
+      label: Operation
+      options:
+        - Release dry run
+        - Release
+        - Snapshot
+    validations:
+      required: true
+  - type: dropdown
+    id: project
+    attributes:
+      label: Project
+      options:
+        - hibernate-accessor
+        - hibernate-asciidoctor-extensions
+        - hibernate-asciidoctor-theme
+        - hibernate-commons-annotations
+        - hibernate-develocity-maven-extension
+        - hibernate-migration-recipes
+        - hibernate-models
+        - hibernate-nosql
+        - hibernate-orm
+        - hibernate-reactive
+        - hibernate-search
+        - hibernate-tools
+        - hibernate-validator
+        - quarkus-local-cache
+        - version-injection-plugin
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Branch
+      description: Enter main or a numbered series such as 7.3. The workflow records the branch tip when accepted.
+      value: main
+    validations:
+      required: true
+  - type: input
+    id: release-version
+    attributes:
+      label: Release version
+      description: |
+        For a release or dry run:
+
+        - On `main`, always enter the release version.
+        - On a series branch, enter the version for prereleases and the first stable release.
+          For later patch releases, you can leave it empty once the branch is on a matching patch snapshot (e.g. `7.3.1-SNAPSHOT` on `7.3`).
+
+        For a snapshot, leave this field empty.
+  - type: textarea
+    id: highlights
+    attributes:
+      label: Release highlights
+      description: Optional Markdown to prepend to the release notes. Leave empty for snapshots.

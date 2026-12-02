@@ -86,7 +86,7 @@ outputs:
     description: "Whether this project publishes releases to Maven Central"
     value: ${{ steps.resolve.outputs.maven-central }}
   release-version-policy:
-    description: Stable version convention and development version requirements
+    description: Stable release version convention
     value: ${{ steps.resolve.outputs.release-version-policy }}
   jira-version-project:
     description: Jira project whose release version must exist before publication
@@ -178,7 +178,7 @@ runs:
             (.release["scripts-project"] | type == "string" and test("^[a-z][a-z0-9-]*$")) and
             (.["build-system"] | . == "gradle" or . == "maven") and
             (.["java-version"] | tostring | test("^[1-9][0-9]*$")) and
-            ((.release["version-policy"] // "final-stable") | . == "final-stable" or . == "final-stable-explicit-development" or . == "unqualified-stable") and
+            ((.release["version-policy"] // "final-stable") | . == "final-stable" or . == "unqualified-stable") and
             ([.release["jira-version-project"], .release["gradle-opts"]] | all(.[]; . == null or type == "string")) and
             ([.release["snapshots"], .release["maven-central"], .release["update-jbang-templates"], .release["gradle-plugin-portal"], .release["sourceforge"], .release["docs-upload"]] | all(.[]; . == null or type == "boolean")) and
             (.release["scheduled-branches"] // [] | type == "array" and all(.[]; type == "string" and length > 0)) and

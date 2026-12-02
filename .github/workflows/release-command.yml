@@ -1,0 +1,129 @@
+# Open the release command form in hibernate/.github to start a release or snapshot.
+# The original issue event supplies the inputs; edits and reopening do not launch another run.
+
+name: Maintainer release command
+run-name: 'Maintainer release command #${{ github.event.issue.number }}'
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  request:
+    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event.issue.title == 'Maintainer release command'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    outputs:
+      request: ${{ steps.form.outputs.request }}
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the submitted form
+        id: form
+        run: |
+          # A full rerun could pick a newer tip and infer a different release.
+          # Rerunning failed publishing jobs reuses this successful job's outputs.
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo "::error::Submit a new command to resolve the branch again, or rerun only failed publishing jobs."
+            exit 1
+          fi
+          python3 .github/scripts/read-release-command.py
+      - name: Verify that publishing is configured for this project and branch
+        uses: hibernate/.github/actions/resolve-ci-config@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          use-main-config: 'true'
+          repository: hibernate/${{ fromJSON(steps.form.outputs.request).project }}
+          branch: ${{ fromJSON(steps.form.outputs.request).branch }}
+          require-publishing: 'true'
+      # Opening an issue requires less access than publishing. Check the author’s role on the
+      # selected project so maintainers can release without write access to the central workflows.
+      - name: Authorize the issue author on the requested project
+        uses: hibernate/.github/actions/check-publishing-permissions@2d5ef5e62f627ea9ebe2d99320571605f68f75ce
+        with:
+          repository: ${{ fromJSON(steps.form.outputs.request).project }}
+          credential: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          client-id: ${{ vars.REPO_PUBLISHER_APP_CLIENT_ID }}
+      # Record the accepted branch tip on the issue so even a queued build uses that exact commit.
+      # A release pushes the branch and tag atomically before publishing artifacts or docs.
+      # If the branch has advanced, the push fails and publication stops. Submit a new command
+      # to release the new tip. A snapshot can still publish the recorded commit because it pushes no Git refs.
+      - name: Record the selected commit
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ fromJSON(steps.form.outputs.request).project }}
+          BRANCH: ${{ fromJSON(steps.form.outputs.request).branch }}
+          OPERATION: ${{ fromJSON(steps.form.outputs.request).operation }}
+          VERSION: ${{ fromJSON(steps.form.outputs.request).version }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          sha=$(gh api "repos/hibernate/$PROJECT/branches/$BRANCH" --jq .commit.sha)
+          if ! [[ "$sha" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Could not resolve the requested branch tip."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --title "$OPERATION $PROJECT${VERSION:+ $VERSION} ($BRANCH)"
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body \
+            "$OPERATION accepted for hibernate/$PROJECT ($BRANCH, $sha). [Follow the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+
+  release:
+    needs: request
+    if: fromJSON(needs.request.outputs.request).operation != 'Snapshot'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release.yml
+    with:
+      project: ${{ fromJSON(needs.request.outputs.request).project }}
+      branch: ${{ fromJSON(needs.request.outputs.request).branch }}
+      sha: ${{ needs.request.outputs.sha }}
+      release-version: ${{ fromJSON(needs.request.outputs.request).version }}
+      dry-run: ${{ fromJSON(needs.request.outputs.request).operation == 'Release dry run' }}
+      highlights: ${{ fromJSON(needs.request.outputs.request).highlights }}
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+
+  snapshot:
+    needs: request
+    if: fromJSON(needs.request.outputs.request).operation == 'Snapshot'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/snapshot.yml
+    with:
+      project: ${{ fromJSON(needs.request.outputs.request).project }}
+      branch: ${{ fromJSON(needs.request.outputs.request).branch }}
+      sha: ${{ needs.request.outputs.sha }}
+    secrets:
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+
+  report:
+    needs: [request, release, snapshot]
+    if: always() && needs.request.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Report the result on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          REQUEST: ${{ needs.request.result }}
+          RELEASE: ${{ needs.release.result }}
+          SNAPSHOT: ${{ needs.snapshot.result }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          if [[ "$REQUEST" == success && ( "$RELEASE" == success || "$SNAPSHOT" == success ) ]]; then
+            gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Completed. [Workflow run]($run_url)."
+          else
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Command did not complete. [See the workflow run]($run_url) for details."
+          fi
