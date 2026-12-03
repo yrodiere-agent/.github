@@ -10,7 +10,9 @@ Once accepted, the issue shows the selected commit and a link to the run. Editin
 
 If a release stops because the branch advanced before the branch and tag were pushed, submit a new command for the new tip. That check happens before publication to Maven Central, GitHub Releases, or the documentation site. A manual snapshot can still publish the selected commit after the branch advances.
 
-For a failure after the release tag was pushed, check the run to see which destinations already received the release before retrying. Someone with write access to `hibernate/.github` and Maintain or Admin on the project can choose **Re-run failed jobs** for the same commit. To change the inputs, submit a new form.
+If a release fails after the tag was pushed, treat it as a partial release and investigate before retrying. Keep the tag. Check the failed step and verify the state of each configured destination, including the documentation site, GitHub Releases, Maven Central (including staged deployments), and the Gradle Plugin Portal where applicable. A job can fail after a destination has accepted its upload.
+
+Use **Re-run failed jobs** only after confirming that the failed jobs can safely repeat any steps that already completed. This requires write access to `hibernate/.github` and Maintain or Admin on the project. The main publish job also requires the branch tip and tag to match the prepared release exactly after the push. If the branch has advanced, deleting the tag will still leave the retry blocked. If a replay is unsafe or blocked, use the run logs and destination state to finish or repair the incomplete publication manually.
 
 ### Scheduled publishing
 

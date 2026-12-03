@@ -196,7 +196,7 @@ jobs:
         run: |
           ./gradlew :release:updateJBangTemplates "-PreleaseVersion=$RELEASE" --no-scan --no-daemon --no-build-cache
           if ! git diff --quiet -- tooling/jbang; then
-            git -c user.name='Hibernate CI' -c user.email=ci@hibernate.org commit -m "[Jenkins release job] JBang templates updated by release build $RELEASE" -- tooling/jbang
+            git -c user.name='Hibernate CI' -c user.email=ci@hibernate.org commit -m "[Release] JBang templates updated by release build $RELEASE" -- tooling/jbang
           fi
       - name: Prepare release
         if: steps.versions.outputs.should-release == 'true'
@@ -311,6 +311,8 @@ jobs:
           repository: hibernate/${{ inputs.project }}
           branch: ${{ inputs.branch }}
           require-publishing: 'true'
+      # Track main so a failed job can pick up release-script fixes on retry.
+      # New script revisions must be able to consume the existing handoff artifact.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hibernate/hibernate-release-scripts
