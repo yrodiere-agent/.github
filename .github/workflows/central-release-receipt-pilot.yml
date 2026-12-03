@@ -1,0 +1,9 @@
+name: Central release receipt pilot
+on: deployment
+permissions: {}
+jobs:
+  simulate:
+    if: github.event.deployment.task == 'central-release-receipt-pilot'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Simulated scheduled release for branch 7.3" >> "$GITHUB_STEP_SUMMARY"
