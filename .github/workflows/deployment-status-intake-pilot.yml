@@ -1,0 +1,11 @@
+name: Deployment status intake pilot
+on: deployment_status
+permissions: {}
+jobs:
+  verify:
+    if: github.event.deployment.task == 'publishing-request-pilot' && github.event.deployment_status.state == 'queued'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          jq -e '.deployment.payload.run_id == "123" and .deployment.ref == "deployment-status-intake-pilot"' "$GITHUB_EVENT_PATH"
+          test "$GITHUB_REF" = refs/heads/deployment-status-intake-pilot
