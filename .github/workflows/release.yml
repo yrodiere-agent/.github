@@ -1,4 +1,4 @@
-# Publish the selected project commit from an accepted request in hibernate/.github.
+# Publish the selected project commit from an accepted request in yrodiere-agent/.github.
 # Consume the prepared artifacts from the authorized project run.
 
 name: Release
@@ -47,16 +47,16 @@ defaults:
 
 jobs:
   policy:
-    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
+    if: github.repository == 'yrodiere-agent/.github' && github.ref == 'refs/heads/publishing-live-test' && inputs.dry-run && inputs.project == 'hibernate-orm' && github.event_name == 'deployment_status'
     runs-on: ubuntu-slim
     outputs:
       config: ${{ toJSON(fromJSON(steps.config.outputs.projects)[0]) }}
     steps:
       # Plugin validation policy comes from shared configuration on the trusted runner.
       - id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@6cb3fc3686a419e0dff9b629f1e92119f9ee6da8
+        uses: yrodiere-agent/.github/actions/resolve-publishing-config@publishing-live-test
         with:
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           branch: ${{ inputs.branch }}
 
   # Validation runs the project's Gradle build with Plugin Portal credentials.
@@ -105,33 +105,33 @@ jobs:
       # permissions on the credentialed runner even if the original authorization job succeeded.
       - name: Check publishing permissions
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ inputs.project }}
           credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       # prepare runs project build code. Resolve policy again on this clean runner
-      # so credentialed follow-ups take their settings directly from hibernate/.github main.
+      # so credentialed follow-ups take their settings directly from yrodiere-agent/.github main.
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@6cb3fc3686a419e0dff9b629f1e92119f9ee6da8
+        uses: yrodiere-agent/.github/actions/resolve-publishing-config@publishing-live-test
         with:
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           branch: ${{ inputs.branch }}
           version: ${{ env.RELEASE }}
       # Track main so a failed job can pick up release-script fixes on retry.
       # New script revisions must be able to consume the existing handoff artifact.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: hibernate/hibernate-release-scripts
-          ref: main
+          repository: yrodiere-agent/hibernate-release-scripts
+          ref: publishing-live-test
           path: publisher/.release/scripts
           persist-credentials: false
       - name: Download prepared commits
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ steps.authorization.outputs.read-token }}
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           run-id: ${{ github.event.deployment.payload.run_id }}
           artifact-ids: ${{ fromJSON(inputs.prepared).commits-artifact-id }}
           path: incoming
@@ -141,7 +141,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ steps.authorization.outputs.read-token }}
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           run-id: ${{ github.event.deployment.payload.run_id }}
           artifact-ids: ${{ fromJSON(inputs.prepared).publication-artifact-id }}
           path: incoming/publication
@@ -165,62 +165,16 @@ jobs:
             echo "::error::Invalid prepared base commit"; exit 1
           fi
           git init -q
-          git remote add origin "https://github.com/hibernate/$REPOSITORY.git"
+          git remote add origin "https://github.com/yrodiere-agent/$REPOSITORY.git"
           git fetch --tags origin "$RELEASE_BASE_SHA:refs/prepared/base"
           "$SCRIPTS/restore-prepared-release.sh" "$project" "$BRANCH" "$RELEASE" "$RELEASE_BASE_SHA" "$GITHUB_WORKSPACE/incoming" "$DEVELOPMENT"
-      - name: Load publishing credentials from 1Password
-        id: credentials
-        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
-          APP_PRIVATE_KEY: op://Publishing/HIBERNATE_PUBLISHER_APP_PRIVATE_KEY/private key
-          MAVEN_CENTRAL_USERNAME: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/username' || '' }}
-          MAVEN_CENTRAL_TOKEN: ${{ fromJSON(steps.config.outputs.projects)[0].maven-central == true && 'op://Publishing/MAVEN_CENTRAL_TOKEN/credential' || '' }}
-          RELEASE_GPG_PRIVATE_KEY: op://Publishing/RELEASE_GPG_PRIVATE_KEY/add more/text
-          RELEASE_GPG_PASSPHRASE: op://Publishing/RELEASE_GPG_PRIVATE_KEY/password
-          RELEASE_DOCS_SSH_KEY: ${{ fromJSON(steps.config.outputs.projects)[0].docs-upload == true && 'op://Publishing/DOCS_SSH_KEY/private key?ssh-format=openssh' || '' }}
-
-      # The App can be granted a branch-rule bypass for release pushes. Limit each token
-      # to the repository being released, even when the installation covers multiple projects.
-      - name: Create project publisher token
-        id: project-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
-          private-key: ${{ steps.credentials.outputs.APP_PRIVATE_KEY }}
-          owner: hibernate
-          repositories: ${{ inputs.project }}
-          permission-contents: write
-          permission-issues: write  # JReleaser closes matching milestones.
-
-      - name: Explain project publisher access failure
-        if: failure() && steps.project-token.outcome == 'failure'
-        env:
-          PROJECT: ${{ inputs.project }}
+      # Only the public fork is reachable with this read-only installation token.
+      - name: Generate disposable signing key
         run: |
-          echo "::error::Could not create the publisher token for hibernate/$PROJECT. In https://github.com/organizations/hibernate/settings/apps/hibernate-publisher/installations select the hibernate installation, add hibernate/$PROJECT to its repository access, and approve Contents and Issues read/write permissions."
-          echo "If access is already configured, check HIBERNATE_PUBLISHER_APP_CLIENT_ID and HIBERNATE_PUBLISHER_APP_PRIVATE_KEY against https://github.com/organizations/hibernate/settings/apps/hibernate-publisher and review the token step's error before retrying."
-
-      # Keep the docs key and its agent confined to the upload, before Central staging.
-      - name: Upload release documentation
-        if: fromJSON(steps.config.outputs.projects)[0].docs-upload && !inputs.dry-run
-        env:
-          PROJECT: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
-          DOCS_KEY: ${{ steps.credentials.outputs.RELEASE_DOCS_SSH_KEY }}
-          SSH_CONFIG: ${{ vars.RELEASE_SSH_CONFIG }}
-          KNOWN_HOSTS: ${{ vars.RELEASE_SSH_KNOWN_HOSTS }}
-        run: |
-          umask 077
-          : "${SSH_CONFIG:?Missing RELEASE_SSH_CONFIG Actions variable}"
-          : "${KNOWN_HOSTS:?Missing RELEASE_SSH_KNOWN_HOSTS Actions variable}"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf '%s\n' "$SSH_CONFIG" > ~/.ssh/config
-          eval "$(ssh-agent -s)"
-          trap 'ssh-agent -k >/dev/null' EXIT
-          ssh-add - <<< "$DOCS_KEY"
-          unset DOCS_KEY
-          "$SCRIPTS/upload-documentation.sh" "$PROJECT" "$RELEASE" "$(cut -d. -f1,2 <<< "$RELEASE")"
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --pinentry-mode loopback --passphrase fixture --quick-gen-key 'Fork Release Test <test@example.org>' rsa2048 sign 1d
+          gpg --batch --pinentry-mode loopback --passphrase fixture --armor --export-secret-keys > "$RUNNER_TEMP/fixture.asc"
+          rm -rf "$GNUPGHOME"
 
       - name: Publish release and stage Maven Central artifacts
         id: publication
@@ -230,22 +184,21 @@ jobs:
           project: ${{ fromJSON(steps.config.outputs.projects)[0].release-scripts-project }}
           TAG_STRIP_FINAL: ${{ fromJSON(steps.config.outputs.projects)[0].tag-strip-final }}
           HIGHLIGHTS: ${{ inputs.highlights }}
-          JRELEASER_MAVENCENTRAL_USERNAME: ${{ steps.credentials.outputs.MAVEN_CENTRAL_USERNAME }}
-          JRELEASER_MAVENCENTRAL_TOKEN: ${{ steps.credentials.outputs.MAVEN_CENTRAL_TOKEN }}
-          JRELEASER_GITHUB_TOKEN: ${{ steps.project-token.outputs.token }}
+          JRELEASER_MAVENCENTRAL_USERNAME: fixture
+          JRELEASER_MAVENCENTRAL_TOKEN: fixture
+          JRELEASER_GITHUB_TOKEN: ${{ steps.authorization.outputs.read-token }}
           # The guarded branch and tag push uses the project-scoped installation token.
-          GH_TOKEN: ${{ steps.project-token.outputs.token }}
+          GH_TOKEN: ${{ steps.authorization.outputs.read-token }}
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: credential.https://github.com.helper
           GIT_CONFIG_VALUE_0: '!gh auth git-credential'
-          PRIVATE_KEY: ${{ steps.credentials.outputs.RELEASE_GPG_PRIVATE_KEY }}
-          JRELEASER_GPG_PASSPHRASE: ${{ steps.credentials.outputs.RELEASE_GPG_PASSPHRASE }}
+          JRELEASER_GPG_PASSPHRASE: fixture
         working-directory: publisher
         run: |
           umask 077
           export RELEASE_GPG_PRIVATE_KEY_PATH="$RUNNER_TEMP/release.key"
           trap 'rm -f "$RELEASE_GPG_PRIVATE_KEY_PATH"' EXIT
-          printf '%s\n' "$PRIVATE_KEY" > "$RELEASE_GPG_PRIVATE_KEY_PATH"
+          mv "$RUNNER_TEMP/fixture.asc" "$RELEASE_GPG_PRIVATE_KEY_PATH"
           # Search, Validator and Reactive use github_release_notes.md. ORM and NoSQL use release_notes.md.
           notes=''
           if [[ -f "$GITHUB_WORKSPACE/incoming/publication/notes.md" ]]; then notes="$GITHUB_WORKSPACE/incoming/publication/notes.md"; fi
@@ -297,15 +250,15 @@ jobs:
     steps:
       - name: Check publishing permissions
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ inputs.project }}
           credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: hibernate/hibernate-release-scripts
-          ref: main
+          repository: yrodiere-agent/hibernate-release-scripts
+          ref: publishing-live-test
           persist-credentials: false
       - name: Load Maven Central credentials
         id: credentials
@@ -338,15 +291,15 @@ jobs:
     steps:
       - name: Check publishing permissions
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ inputs.project }}
           credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: hibernate/hibernate-release-scripts
-          ref: main
+          repository: yrodiere-agent/hibernate-release-scripts
+          ref: publishing-live-test
           path: scripts
           persist-credentials: false
       - name: Load Jira credential
@@ -378,15 +331,15 @@ jobs:
     steps:
       - name: Check publishing permissions
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ inputs.project }}
           credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: hibernate/hibernate-release-scripts
-          ref: main
+          repository: yrodiere-agent/hibernate-release-scripts
+          ref: publishing-live-test
           path: scripts
           persist-credentials: false
       - name: Download website series metadata
@@ -394,7 +347,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ steps.authorization.outputs.read-token }}
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           run-id: ${{ github.event.deployment.payload.run_id }}
           artifact-ids: ${{ fromJSON(inputs.prepared).series-artifact-id }}
           path: incoming
@@ -414,7 +367,7 @@ jobs:
         with:
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
           private-key: ${{ steps.credentials.outputs.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
-          owner: hibernate
+          owner: yrodiere-agent
           repositories: hibernate.org
           permission-contents: write
 
@@ -435,6 +388,6 @@ jobs:
             series=(-s "$WORKSPACE/incoming/series.yml")
           fi
           mkdir -p .release
-          git clone --branch production --single-branch https://github.com/hibernate/hibernate.org.git .release/hibernate.org
+          git clone --branch production --single-branch https://github.com/yrodiere-agent/hibernate.org.git .release/hibernate.org
           cd .release/hibernate.org
           "$SCRIPTS/website-release.sh" ${DRY_RUN_FLAG:+"$DRY_RUN_FLAG"} "${series[@]}" "$project" "$RELEASE"

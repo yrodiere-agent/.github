@@ -1,4 +1,4 @@
-# Publish the selected project commit from an accepted request in hibernate/.github.
+# Publish the selected project commit from an accepted request in yrodiere-agent/.github.
 # Consume the prepared artifacts from the authorized project run.
 
 name: Publish snapshot
@@ -37,21 +37,21 @@ jobs:
   # The Central token can publish releases as well as snapshots. Keep it off the runner
   # that executes project build scripts. This runner checks that Maven staging is consistent before upload.
   publish:
-    if: github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' && github.event_name == 'deployment_status'
+    if: github.repository == 'yrodiere-agent/.github' && github.ref == 'refs/heads/publishing-live-test' && github.event_name == 'deployment_status'
     runs-on: ubuntu-latest
     steps:
       - name: Check publishing permissions
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ inputs.project }}
           credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - name: Resolve publishing configuration
         id: config
-        uses: hibernate/.github/actions/resolve-publishing-config@9a6a1acc3601368cef3b0dc635d4555c80906003
+        uses: yrodiere-agent/.github/actions/resolve-publishing-config@publishing-live-test
         with:
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           branch: ${{ inputs.branch }}
           version: ${{ fromJSON(inputs.prepared).version }}
       # Project preparation can finish after a policy change. Recheck on the uploader.
@@ -64,14 +64,14 @@ jobs:
       # New script revisions must be able to consume the existing handoff artifact.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: hibernate/hibernate-release-scripts
-          ref: main
+          repository: yrodiere-agent/hibernate-release-scripts
+          ref: publishing-live-test
           path: scripts
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ steps.authorization.outputs.read-token }}
-          repository: hibernate/${{ inputs.project }}
+          repository: yrodiere-agent/${{ inputs.project }}
           run-id: ${{ github.event.deployment.payload.run_id }}
           artifact-ids: ${{ fromJSON(inputs.prepared).artifact-id }}
           path: incoming
@@ -86,6 +86,18 @@ jobs:
           path: shared
           sparse-checkout: .github/scripts
           persist-credentials: false
+      - name: Start loopback snapshot repository
+        run: |
+          mkdir destination
+          (cd destination && nohup python3 ../scripts/tests/mock-snapshot-server.py </dev/null > "$RUNNER_TEMP/http.log" 2>&1 &)
+          sed -i 's|https://central.sonatype.com/repository/maven-snapshots/|http://127.0.0.1:18080/|' scripts/jreleaser/configuration/jreleaser_snapshot.yml
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:18080/ >/dev/null
+          # Seed a higher version to check that the real upload preserves repository history.
+          fixture=$(find incoming -path '*/hibernate-jcache/maven-metadata.xml' -print -quit)
+          test -s "$fixture"
+          target="destination/${fixture#incoming/}"
+          mkdir -p "$(dirname "$target")"
+          sed 's/8.1.0-SNAPSHOT/99.0.0-SNAPSHOT/g' "$fixture" > "$target"
       # Nexus2 uploads metadata as supplied. Merge the published versions before JReleaser
       # computes checksums, using the same endpoint as its snapshot deployer.
       - name: Merge published Maven metadata
@@ -95,17 +107,10 @@ jobs:
           repository=$(yq -er '.deploy.maven.nexus2.central-snapshots.snapshotUrl' scripts/jreleaser/configuration/jreleaser_snapshot.yml)
           maven_bin=$(dirname "$(realpath "$(command -v mvn)")")
           java -cp "$maven_bin/../lib/*" shared/.github/scripts/MergeSnapshotMetadata.java incoming "$repository" "$VERSION"
-      - name: Load Central publishing credentials
-        id: credentials
-        uses: 1password/load-secrets-action@eb2efd0703da22a93c467f2d1ffbb6826c11e19c # v4.1.1
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
-          USERNAME: op://Publishing/MAVEN_CENTRAL_TOKEN/username
-          TOKEN: op://Publishing/MAVEN_CENTRAL_TOKEN/credential
       - name: Upload staged snapshots to Central
         env:
-          JRELEASER_NEXUS2_USERNAME: ${{ steps.credentials.outputs.USERNAME }}
-          JRELEASER_NEXUS2_PASSWORD: ${{ steps.credentials.outputs.TOKEN }}
+          JRELEASER_NEXUS2_USERNAME: fixture
+          JRELEASER_NEXUS2_PASSWORD: fixture
           JRELEASER_SKIP_RELEASE: 'true'
           JRELEASER_PROJECT_JAVA_GROUP_ID: ${{ fromJSON(steps.config.outputs.projects)[0].group-id }}
           VERSION: ${{ fromJSON(inputs.prepared).version }}
@@ -115,3 +120,9 @@ jobs:
             --config-file scripts/jreleaser/configuration/jreleaser_snapshot.yml \
             --basedir "$GITHUB_WORKSPACE" \
             "-Djreleaser.project.version=$VERSION"
+
+          file=$(find destination -path '*/hibernate-jcache/maven-metadata.xml' -print -quit)
+          grep -F '<version>99.0.0-SNAPSHOT</version>' "$file"
+          grep -F "<version>$VERSION</version>" "$file"
+          grep -F '<latest>99.0.0-SNAPSHOT</latest>' "$file"
+          echo "$(cat "$file.sha256")  $file" | sha256sum --check

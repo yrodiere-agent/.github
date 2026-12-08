@@ -4,13 +4,13 @@ set -euo pipefail
 # Bind role checks to GitHub's immutable user IDs, including on reruns.
 check_role() {
   local login=$1 expected_id=$2 permission
-  permission=$(gh api "repos/hibernate/$PROJECT/collaborators/$login/permission")
+  permission=$(gh api "repos/yrodiere-agent/$PROJECT/collaborators/$login/permission")
   if ! jq -e --arg login "$login" --arg id "$expected_id" '
        (.role_name == "admin" or .role_name == "maintain") and
        .user.type == "User" and (.user.login | ascii_downcase) == ($login | ascii_downcase) and
        (.user.id | type == "number") and (.user.id | tostring) == $id
      ' <<< "$permission" >/dev/null; then
-    echo "::error::GitHub must confirm the maintain or admin role for $login on hibernate/$PROJECT."
+    echo "::error::GitHub must confirm the maintain or admin role for $login on yrodiere-agent/$PROJECT."
     exit 1
   fi
 }
@@ -18,11 +18,11 @@ check_role() {
 case "$GITHUB_EVENT_NAME" in
   deployment_status)
     # Re-read the source run so publishing jobs check current permissions.
-    source_run=$(jq -er --arg repo "hibernate/$PROJECT" '
+    source_run=$(jq -er --arg repo "yrodiere-agent/$PROJECT" '
       .deployment.payload | select(.repository == $repo) | .run_id |
       select(type == "string" and test("^[0-9]+$"))
     ' "$GITHUB_EVENT_PATH")
-    original=$(gh api "repos/hibernate/$PROJECT/actions/runs/$source_run")
+    original=$(gh api "repos/yrodiere-agent/$PROJECT/actions/runs/$source_run")
     actor_type=$(jq -er '.actor.type' <<< "$original")
     actor_id=$(jq -er '.actor.id | numbers' <<< "$original")
     scheduled=false
@@ -34,7 +34,7 @@ case "$GITHUB_EVENT_NAME" in
       login=$(jq -er '.actor.login' <<< "$original")
       check_role "$login" "$actor_id"
     elif [[ "$actor_type" == Bot ]]; then
-      publisher_id=$(gh api 'users/hibernate-publisher[bot]' --jq '.id')
+      publisher_id=$(gh api 'users/hibernate-publisher-test[bot]' --jq '.id')
       if [[ "$actor_id" != "$publisher_id" ]]; then
         echo "::error::Only Hibernate Publisher can submit scheduled requests."
         exit 1

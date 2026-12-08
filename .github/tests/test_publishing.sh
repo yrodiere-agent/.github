@@ -31,7 +31,7 @@ output() {
 script=$(step publish-request-handler verify-request proof)
 gh() {
   case "$1 $2" in
-    "api repos/hibernate/$PROJECT/actions/runs/9") echo "$RUN" ;;
+    "api repos/yrodiere-agent/$PROJECT/actions/runs/9") echo "$RUN" ;;
     "api --paginate") echo 123 ;;
     "run download") echo "$REQUEST" > "${!#}/publishing-request.json" ;;
     *) return 1 ;;
@@ -39,7 +39,7 @@ gh() {
 }
 export -f gh
 export PROJECT=hibernate-orm SOURCE_RUN=9 DEPLOYMENT_ID=42
-export RUN='{"repository":{"full_name":"hibernate/hibernate-orm"},"head_repository":{"full_name":"hibernate/hibernate-orm"},"head_branch":"release/7.4","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"workflow_dispatch"}'
+export RUN='{"repository":{"full_name":"yrodiere-agent/hibernate-orm"},"head_repository":{"full_name":"yrodiere-agent/hibernate-orm"},"head_branch":"release/7.4","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"workflow_dispatch"}'
 export REQUEST='{"deployment_id":"42","prepared":{"commits-artifact-id":"123"},"operation":"Release","dry_run":true,"version":"7.4.1.Final","highlights":"First line\nSecond line"}'
 run_step
 output request | jq -e --argjson expected "$REQUEST" --argjson run "$RUN" \
@@ -52,7 +52,7 @@ REQUEST=$(jq '.prepared["commits-artifact-id"]="999"' <<<"$REQUEST") reject 'for
 REQUEST=$(jq '.operation="Snapshot" | .prepared={"artifact-id":"123"}' <<<"$REQUEST") reject 'snapshot dry run'
 grep -q 'Dry run is currently supported only for releases' rejected.log
 PROJECT=hibernate.org
-RUN=$(jq '.repository.full_name="hibernate/hibernate.org" | .head_repository=.repository | .head_branch="staging" | .event="push"' <<<"$RUN")
+RUN=$(jq '.repository.full_name="yrodiere-agent/hibernate.org" | .head_repository=.repository | .head_branch="staging" | .event="push"' <<<"$RUN")
 REQUEST=$(jq '.operation="Website" | .dry_run=false | .prepared={"artifact-id":"123"} | .version="" | .highlights=""' <<<"$REQUEST")
 run_step
 output request | jq -e '.operation == "Website"' >/dev/null
@@ -114,11 +114,11 @@ curl() { cp "$FIXTURE" "${!#}"; }
 export -f curl
 export BRANCH=main MERGE_CONFIG="$root/actions/merge-project-config.yq" FIXTURE="$root/project-config.yml"
 REPO=all run_step
-orm=$(output projects | jq 'map(select(.repository == "hibernate/hibernate-orm"))')
-REPO=hibernate/hibernate-orm run_step
+orm=$(output projects | jq 'map(select(.repository == "yrodiere-agent/hibernate-orm"))')
+REPO=yrodiere-agent/hibernate-orm run_step
 output projects | jq -e --argjson orm "$orm" '. == $orm and .[0]["release-scripts-project"] == "orm"' >/dev/null
-BRANCH=wip/legacy VERSION=5.6.15.Final REPO=hibernate/hibernate-orm run_step
+BRANCH=wip/legacy VERSION=5.6.15.Final REPO=yrodiere-agent/hibernate-orm run_step
 output projects | jq -e '.[0]["group-id"] == "org.hibernate"' >/dev/null
-BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=hibernate/hibernate-orm run_step
+BRANCH=wip/legacy VERSION=6.6.0-SNAPSHOT REPO=yrodiere-agent/hibernate-orm run_step
 output projects | jq -e '.[0]["group-id"] == "org.hibernate.orm"' >/dev/null
-REPO=hibernate/unknown reject 'unknown project'
+REPO=yrodiere-agent/unknown reject 'unknown project'

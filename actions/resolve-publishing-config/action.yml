@@ -2,7 +2,7 @@
 # Copyright Red Hat Inc. and Hibernate Authors
 
 name: Resolve publishing config
-description: Resolve project publishing settings from hibernate/.github main
+description: Resolve project publishing settings from yrodiere-agent/.github main
 inputs:
   repository:
     description: Full repository name, or all to resolve all publishing projects
@@ -29,7 +29,7 @@ runs:
         VERSION: ${{ inputs.version }}
         MERGE_CONFIG: ${{ github.action_path }}/../merge-project-config.yq
       run: |
-        if [[ "$REPO" != all && "${REPO%%/*}" != hibernate ]]; then
+        if [[ "$REPO" != all && "${REPO%%/*}" != yrodiere-agent ]]; then
           echo "::error::Publishing configuration is only available for Hibernate repositories."
           exit 1
         fi
@@ -38,7 +38,7 @@ runs:
         CONFIG_FILE=$(mktemp)
         trap 'rm -f "$CONFIG_FILE"' EXIT
         curl --fail --silent --show-error --location --retry 3 \
-          https://raw.githubusercontent.com/hibernate/.github/main/project-config.yml \
+          https://raw.githubusercontent.com/yrodiere-agent/.github/publishing-live-test/project-config.yml \
           --output "$CONFIG_FILE"
         CONFIG=$(yq -o=json --from-file "$MERGE_CONFIG" "$CONFIG_FILE")
 
@@ -66,7 +66,7 @@ runs:
         projects=$(jq -c --arg major "${VERSION%%.*}" --argjson raw "$RAW_CONFIG" '
           def bool(default): if . == null then default else . end;
           [to_entries[]
-           | select((.key | startswith("hibernate/")) and .value.release["scripts-project"])
+           | select((.key | startswith("yrodiere-agent/")) and .value.release["scripts-project"])
            | .key as $repository | .value
            | $raw[$repository] as $project
            | ($project.branches // {} | to_entries) as $branch_config

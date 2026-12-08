@@ -23,7 +23,7 @@
 # Set release.scheduled on a branch to opt it into scheduled releases. A branch-level
 # release.snapshots override also controls nightly eligibility for that branch.
 
-hibernate/hibernate-orm:
+yrodiere-agent/hibernate-orm:
   default:
     build-scans: true
     sonar: true
@@ -45,7 +45,7 @@ hibernate/hibernate-orm:
         '5': org.hibernate
       snapshots: true
       jira-version-project: HHH
-      gradle-plugin-portal: true
+      gradle-plugin-portal: false
       docs-upload: true
       jira: always
       website: true
@@ -72,7 +72,7 @@ hibernate/hibernate-orm:
     '7.0':
       java-version: '17'
 
-hibernate/hibernate-validator:
+yrodiere-agent/hibernate-validator:
   default:
     build-scans: true
     sonar: true
@@ -121,7 +121,7 @@ hibernate/hibernate-validator:
       release:
         scheduled: true
 
-hibernate/hibernate-search:
+yrodiere-agent/hibernate-search:
   default:
     build-scans: true
     docs-preview: true
@@ -155,7 +155,7 @@ hibernate/hibernate-search:
       release:
         scheduled: true
 
-hibernate/hibernate-reactive:
+yrodiere-agent/hibernate-reactive:
   default:
     build-scans: true
     sonar: true
@@ -217,7 +217,7 @@ hibernate/hibernate-reactive:
     '4.4':
       java-version: '17'
 
-hibernate/hibernate-models:
+yrodiere-agent/hibernate-models:
   default:
     sonar: true
     reproducibility-check: true
@@ -234,7 +234,7 @@ hibernate/hibernate-models:
       snapshots: true
       version-policy: unqualified-stable
 
-hibernate/hibernate-nosql:
+yrodiere-agent/hibernate-nosql:
   default:
     build-scans: true
     sonar: true
@@ -258,19 +258,19 @@ hibernate/hibernate-nosql:
       jira: always
       website: true
 
-hibernate/hibernate.org:
+yrodiere-agent/hibernate.org:
   default:
     docs-preview: true
   settings:
     docs-preview-links: false
 
-hibernate/in.relation.to:
+yrodiere-agent/in.relation.to:
   default:
     docs-preview: true
   settings:
     docs-preview-links: false
 
-hibernate/hibernate-accessor:
+yrodiere-agent/hibernate-accessor:
   settings:
     build-system: gradle
     java-version: '25'
@@ -282,7 +282,7 @@ hibernate/hibernate-accessor:
       snapshots: true
       version-policy: unqualified-stable
 
-hibernate/hibernate-tools:
+yrodiere-agent/hibernate-tools:
   settings:
     build-system: maven
     java-version: '25'
@@ -295,7 +295,7 @@ hibernate/hibernate-tools:
         '5': org.hibernate
       snapshots: true
       jira: scheduled
-      gradle-plugin-portal: true
+      gradle-plugin-portal: false
   branches:
     '6.2':
       java-version: '17'
@@ -315,7 +315,7 @@ hibernate/hibernate-tools:
     '6.5':
       java-version: '21'
 
-hibernate/hibernate-asciidoctor-extensions:
+yrodiere-agent/hibernate-asciidoctor-extensions:
   settings:
     build-system: maven
     java-version: '17'
@@ -325,7 +325,7 @@ hibernate/hibernate-asciidoctor-extensions:
       scripts-project: infra-extensions
       group-id: org.hibernate.infra
 
-hibernate/hibernate-asciidoctor-theme:
+yrodiere-agent/hibernate-asciidoctor-theme:
   settings:
     build-system: maven
     java-version: '17'
@@ -336,7 +336,7 @@ hibernate/hibernate-asciidoctor-theme:
       group-id: org.hibernate.infra
       snapshots: true
 
-hibernate/hibernate-commons-annotations:
+yrodiere-agent/hibernate-commons-annotations:
   settings:
     build-system: gradle
     java-version: '17'
@@ -346,7 +346,7 @@ hibernate/hibernate-commons-annotations:
       scripts-project: hcann
       group-id: org.hibernate.common
 
-hibernate/hibernate-develocity-maven-extension:
+yrodiere-agent/hibernate-develocity-maven-extension:
   settings:
     build-system: maven
     java-version: '17'
@@ -356,7 +356,7 @@ hibernate/hibernate-develocity-maven-extension:
       scripts-project: infra-develocity
       group-id: org.hibernate.infra.develocity
 
-hibernate/hibernate-migration-recipes:
+yrodiere-agent/hibernate-migration-recipes:
   settings:
     build-system: gradle
     java-version: '25'
@@ -367,7 +367,7 @@ hibernate/hibernate-migration-recipes:
       group-id: org.hibernate.migration
       version-policy: unqualified-stable
 
-hibernate/quarkus-local-cache:
+yrodiere-agent/quarkus-local-cache:
   settings:
     build-system: maven
     java-version: '17'
@@ -378,7 +378,7 @@ hibernate/quarkus-local-cache:
       group-id: org.hibernate.local-cache
       version-policy: unqualified-stable
 
-hibernate/version-injection-plugin:
+yrodiere-agent/version-injection-plugin:
   settings:
     build-system: gradle
     java-version: '21'
@@ -388,5 +388,5 @@ hibernate/version-injection-plugin:
       scripts-project: infra-gradle-plugin
       group-id: org.hibernate.build.gradle
       version-policy: unqualified-stable
-      gradle-plugin-portal: true
+      gradle-plugin-portal: false
       maven-central: false

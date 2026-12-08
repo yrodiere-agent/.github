@@ -1,5 +1,5 @@
 # Receive deployment requests from project workflows, verify their source and authorization,
-# then run release, snapshot, or website publishing in hibernate/.github and report the result.
+# then run release, snapshot, or website publishing in yrodiere-agent/.github and report the result.
 name: Handle project publishing requests
 # These payload fields label the run. Intake reads the operation from the verified artifact.
 run-name: ${{ github.event.deployment.payload.operation || 'Publishing' }} · ${{ github.event.deployment.payload.repository }} · request ${{ github.event.deployment.id }}
@@ -20,8 +20,8 @@ jobs:
     # The launcher posts queued after its artifact is available. Failed publishing
     # jobs reuse this job's accepted inputs on retry.
     if: >-
-      github.repository == 'hibernate/.github' && github.ref == 'refs/heads/main' &&
-      github.run_attempt == 1 && github.event.deployment.ref == 'main' &&
+      github.repository == 'yrodiere-agent/.github' && github.ref == 'refs/heads/publishing-live-test' &&
+      github.run_attempt == 1 && github.event.deployment.ref == 'publishing-live-test' &&
       github.event.deployment.task == 'publishing-request' &&
       github.event.deployment.environment == github.event.deployment.payload.repository &&
       github.event.deployment_status.state == 'queued'
@@ -39,16 +39,16 @@ jobs:
         run: |
           jq -er '
             .deployment.payload | select(
-              (.repository | test("^hibernate/([a-z0-9]+(-[a-z0-9]+)*|hibernate[.]org|in[.]relation[.]to)$")) and
-              (.repository != "hibernate/.github") and (.run_id | test("^[0-9]+$"))
+              (.repository | test("^yrodiere-agent/([a-z0-9]+(-[a-z0-9]+)*|hibernate[.]org|in[.]relation[.]to)$")) and
+              (.repository != "yrodiere-agent/.github") and (.run_id | test("^[0-9]+$"))
             ) | "project=\(.repository | split("/")[1])\nrun=\(.run_id)"
           ' "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
       - name: Authorize the original requester
         id: authorization
-        uses: hibernate/.github/actions/check-publishing-permissions@9163b9898e5d3f75e224d3f345f13b86ca2b7df3
+        uses: yrodiere-agent/.github/actions/check-publishing-permissions@publishing-live-test
         with:
           repository: ${{ steps.source.outputs.project }}
-          credential: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+          credential: ${{ secrets.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
           client-id: ${{ vars.HIBERNATE_PUBLISHER_APP_CLIENT_ID }}
       - name: Read the project publishing request
         id: proof
@@ -58,12 +58,12 @@ jobs:
           SOURCE_RUN: ${{ steps.source.outputs.run }}
           DEPLOYMENT_ID: ${{ github.event.deployment.id }}
         run: |
-          repo="hibernate/$PROJECT"
+          repo="yrodiere-agent/$PROJECT"
           original=$(gh api "repos/$repo/actions/runs/$SOURCE_RUN")
           jq -e --arg repo "$repo" '
             .repository.full_name == $repo and .head_repository.full_name == $repo
           ' <<< "$original" >/dev/null
-          printf '[View requesting project run](%s/hibernate/%s/actions/runs/%s)\n' \
+          printf '[View requesting project run](%s/yrodiere-agent/%s/actions/runs/%s)\n' \
             "$GITHUB_SERVER_URL" "$PROJECT" "$SOURCE_RUN" >> "$GITHUB_STEP_SUMMARY"
           # Use the ref and SHA GitHub recorded when this run started. A branch can move
           # while the request is queued.
@@ -138,7 +138,7 @@ jobs:
       dry-run: ${{ fromJSON(needs.verify-request.outputs.request).dry_run }}
       highlights: ${{ fromJSON(needs.verify-request.outputs.request).highlights }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
 
   snapshot:
     needs: verify-request
@@ -152,7 +152,7 @@ jobs:
       project: ${{ needs.verify-request.outputs.project }}
       branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
 
   website:
     needs: verify-request
@@ -167,7 +167,7 @@ jobs:
       branch: ${{ fromJSON(needs.verify-request.outputs.request).branch }}
       sha: ${{ fromJSON(needs.verify-request.outputs.request).sha }}
     secrets:
-      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN }}
+      OP_PUBLISHING_SERVICE_ACCOUNT_TOKEN: ${{ secrets.HIBERNATE_PUBLISHER_APP_PRIVATE_KEY }}
 
   report:
     needs: [verify-request, release, snapshot, website]
