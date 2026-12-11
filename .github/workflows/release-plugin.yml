@@ -70,10 +70,6 @@ jobs:
           ref: main
           path: scripts
           persist-credentials: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-        with:
-          distribution: temurin
-          java-version: ${{ fromJSON(steps.config.outputs.projects || '[]')[0].java-version || inputs.java-version }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hibernate/${{ inputs.project }}
@@ -112,22 +108,27 @@ jobs:
       - name: Run the Plugin Portal task
         working-directory: project
         env:
-          WORKSPACE: ${{ github.workspace }}/project
+          JAVA_VERSION: ${{ fromJSON(steps.config.outputs.projects || '[]')[0].java-version || inputs.java-version }}
           PROJECT: ${{ fromJSON(steps.config.outputs.projects || '[]')[0].release-scripts-project || inputs.release-scripts-project }}
           REPO: ${{ inputs.project }}
           VALIDATE: ${{ inputs.validate-only }}
           GRADLE_PUBLISH_KEY: ${{ steps.portal.outputs.KEY }}
           GRADLE_PUBLISH_SECRET: ${{ steps.portal.outputs.PASSWORD }}
         run: |
-          # Project wrappers need the Portal key. Give them only the checkout, release
-          # scripts, selected JDK and Portal credentials, outside the runner hosting 1Password.
+          # The project wrapper receives Portal credentials. Pin each JDK image and use its own truststore.
+          case "$JAVA_VERSION" in
+            11) image=eclipse-temurin:11-jdk-noble@sha256:d0b4047042efa7312042c789534c99ba52c493fc729cb7dc303d8173316f8b75 ;;
+            17) image=eclipse-temurin:17-jdk-noble@sha256:1f007816337aa8825999d48a14f2891baee0a52fafe572c17d0b88ddb4163158 ;;
+            21) image=eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1 ;;
+            25) image=eclipse-temurin:25-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f ;;
+            *) echo "::error::Unsupported Plugin Portal JDK: $JAVA_VERSION"; exit 1 ;;
+          esac
           docker run --rm --cap-drop ALL --security-opt no-new-privileges \
-            --user "$(id -u):$(id -g)" -e HOME=/tmp -e JAVA_HOME=/opt/project-jdk \
-            -e PATH=/opt/project-jdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/maven/bin \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
             -e GRADLE_PUBLISH_KEY -e GRADLE_PUBLISH_SECRET -e PROJECT -e VALIDATE -e WORKSPACE="/work/$REPO" \
-            -v "$PWD:/work/$REPO" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$JAVA_HOME:/opt/project-jdk:ro" \
+            -v "$PWD:/work/$REPO" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
             -w "/work/$REPO" --entrypoint bash \
-            maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 \
+            "$image" \
             -ec 'if [[ "$VALIDATE" == true ]]; then
                    ./gradlew --no-scan --no-daemon --no-build-cache publishPlugins --validate-only
                  else
